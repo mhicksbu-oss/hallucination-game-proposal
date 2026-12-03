@@ -15,8 +15,8 @@
       href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="game.css?v=20261120-2" />
-    <script src="game.js?v=20261120" defer></script>
+    <link rel="stylesheet" href="game.css?v=20261202" />
+    <script src="game.js?v=20261202" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#game">Skip to game</a>
@@ -37,7 +37,7 @@
     <main id="game" class="game-shell">
       <section id="startScreen" class="screen screen--start" aria-labelledby="gameTitle">
         <div class="start-copy">
-          <p class="kicker">A SHORT PERCEPTUAL GAME</p>
+          <p class="kicker">A SHORT PERCEPTUAL THRILLER</p>
           <h1 id="gameTitle">
             <span>DON'T LOOK</span>
             <span>TWICE</span>
@@ -49,6 +49,7 @@
           <button id="startButton" class="primary-button" type="button">
             ENTER THE ROOM <span aria-hidden="true">→</span>
           </button>
+          <p id="endingProgress" class="ending-progress">ENDING ARCHIVE · 0 / 3 RECOVERED</p>
           <p class="controls-note">SOUND BEGINS ON ENTRY · KEYBOARD: SPACE / ENTER · ABOUT 5 MINUTES</p>
           <div class="stakes-card" aria-label="How to win and lose">
             <p><strong>HOW TO WIN</strong> Identify the changed detail in at least 2 of the 3 rooms.</p>
@@ -117,8 +118,13 @@
 
         <div id="room" class="room" data-stage="0" data-phase="observe" aria-label="An illustrated room containing a portrait, clock, plant, lamp, door, table, and note">
           <div class="room__grain" aria-hidden="true"></div>
+          <div class="room__scan" aria-hidden="true"></div>
+          <div class="room__status" aria-hidden="true">
+            <span id="roomStatus">MEMORY FEED / LIVE</span>
+            <i></i>
+          </div>
           <div class="room__ceiling" aria-hidden="true"></div>
-          <div class="room__wall" aria-hidden="true">
+          <div class="room__wall" data-object="wall" aria-hidden="true">
             <div class="portrait room-object" data-object="portrait">
               <div class="portrait__frame">
                 <div class="portrait__face"><i></i><i></i><b></b></div>
@@ -153,6 +159,15 @@
             <span class="radio__dial"></span><span id="radioFrequency" class="radio__frequency">88.3</span>
             <small class="object-label">RADIO</small>
           </div>
+          <div id="roomHotspots" class="room-hotspots" hidden aria-label="Select evidence directly in the room"></div>
+          <div id="roomInspection" class="room-inspection" hidden>
+            <span id="hotspotStatus">SELECT THE CHANGED DETAIL</span>
+            <button id="roomConfirm" type="button" hidden>LOCK EVIDENCE →</button>
+          </div>
+          <div id="roomFeedback" class="room-feedback" hidden aria-live="assertive">
+            <span id="roomFeedbackCode">MEMORY ALIGNED</span>
+            <strong id="roomFeedbackTitle">You caught the contradiction.</strong>
+          </div>
         </div>
 
         <div id="blindfold" class="blindfold" hidden>
@@ -184,6 +199,7 @@
 
         <div id="choicePanel" class="choice-panel" hidden>
           <p id="choicePrompt">What changed?</p>
+          <span class="choice-panel__alternate">SELECT IN THE ROOM ABOVE OR USE THE EVIDENCE LIST</span>
           <div id="choiceButtons" class="choice-buttons"></div>
         </div>
 
@@ -224,7 +240,15 @@
         <div class="ending-record">
           <span>CHANGES RECOGNIZED <strong id="finalScore">0 / 3</strong></span>
           <span>REALITY PRESERVED <strong id="finalTrust">MEMORY</strong></span>
+          <span>PERCEPTION RANK <strong id="endingRank">WITNESS</strong></span>
         </div>
+        <section class="ending-archive" aria-labelledby="archiveTitle">
+          <div>
+            <span>REPLAY ARCHIVE</span>
+            <h3 id="archiveTitle">Recovered endings</h3>
+          </div>
+          <div id="endingCollection" class="ending-collection"></div>
+        </section>
         <div class="ending-actions">
           <button id="replayButton" class="primary-button" type="button">PLAY AGAIN ↻</button>
           <a class="secondary-button" href="../#concept">READ THE PROPOSAL ↗</a>
@@ -255,8 +279,8 @@
     </div>
 
     <footer class="game-footer">
-      <span>PROTOTYPE 01 · 2026</span>
-      <span>DESIGNED FOR THE “HALLUCINATION” THEME</span>
+      <span>FINAL BUILD · 2026</span>
+      <span>MEMORY IS THE MECHANIC</span>
     </footer>
 
     <div id="liveRegion" class="sr-only" aria-live="assertive"></div>

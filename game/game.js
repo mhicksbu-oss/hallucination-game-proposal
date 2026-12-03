@@ -104,6 +104,14 @@ const stages = [
   }
 ];
 
+const endingArchive = [
+  { id: 'memory', code: '01', title: 'THE WITNESS' },
+  { id: 'evidence', code: '02', title: 'THE ARCHIVIST' },
+  { id: 'instinct', code: '03', title: 'THE INTERRUPTION' }
+];
+
+const endingStorageKey = 'dont-look-twice-endings-v1';
+
 const ui = {
   start: document.querySelector('#startScreen'),
   story: document.querySelector('#storyScreen'),
@@ -126,11 +134,20 @@ const ui = {
   retryButton: document.querySelector('#retryButton'),
   soundToggle: document.querySelector('#soundToggle'),
   untimedToggle: document.querySelector('#untimedToggle'),
+  endingProgress: document.querySelector('#endingProgress'),
   stageLabel: document.querySelector('#stageLabel'),
   stageKicker: document.querySelector('#stageKicker'),
   stageTitle: document.querySelector('#stageTitle'),
   stageInstruction: document.querySelector('#stageInstruction'),
   room: document.querySelector('#room'),
+  roomStatus: document.querySelector('#roomStatus'),
+  roomHotspots: document.querySelector('#roomHotspots'),
+  roomInspection: document.querySelector('#roomInspection'),
+  hotspotStatus: document.querySelector('#hotspotStatus'),
+  roomConfirm: document.querySelector('#roomConfirm'),
+  roomFeedback: document.querySelector('#roomFeedback'),
+  roomFeedbackCode: document.querySelector('#roomFeedbackCode'),
+  roomFeedbackTitle: document.querySelector('#roomFeedbackTitle'),
   blindfold: document.querySelector('#blindfold'),
   blindfoldMessage: document.querySelector('#blindfoldMessage'),
   choicePanel: document.querySelector('#choicePanel'),
@@ -153,6 +170,8 @@ const ui = {
   endingText: document.querySelector('#endingText'),
   finalScore: document.querySelector('#finalScore'),
   finalTrust: document.querySelector('#finalTrust'),
+  endingRank: document.querySelector('#endingRank'),
+  endingCollection: document.querySelector('#endingCollection'),
   failureScore: document.querySelector('#failureScore'),
   suspenseOverlay: document.querySelector('#suspenseOverlay'),
   suspenseLine: document.querySelector('#suspenseLine'),
@@ -166,6 +185,38 @@ let musicInterval;
 let timerInterval;
 let timerDeadline = 0;
 let revealTimeouts = [];
+
+function getRecoveredEndings() {
+  try {
+    return JSON.parse(window.localStorage.getItem(endingStorageKey) || '[]');
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveEnding(id) {
+  const recovered = new Set(getRecoveredEndings());
+  recovered.add(id);
+  try { window.localStorage.setItem(endingStorageKey, JSON.stringify([...recovered])); } catch (error) { /* storage unavailable */ }
+  return recovered;
+}
+
+function updateEndingProgress() {
+  const recovered = getRecoveredEndings().filter((id) => endingArchive.some((ending) => ending.id === id));
+  ui.endingProgress.textContent = `ENDING ARCHIVE · ${recovered.length} / ${endingArchive.length} RECOVERED`;
+}
+
+function renderEndingCollection(activeId) {
+  const recovered = new Set(getRecoveredEndings());
+  ui.endingCollection.replaceChildren();
+  endingArchive.forEach((ending) => {
+    const card = document.createElement('article');
+    const isRecovered = recovered.has(ending.id);
+    card.className = `ending-collection__card${isRecovered ? ' recovered' : ''}${ending.id === activeId ? ' current' : ''}`;
+    card.innerHTML = `<span>${ending.code}</span><strong>${isRecovered ? ending.title : 'UNRECOVERED'}</strong><small>${ending.id === activeId ? 'NEW RECORD' : isRecovered ? 'ARCHIVED' : 'CHOOSE A DIFFERENT REALITY'}</small>`;
+    ui.endingCollection.append(card);
+  });
+}
 
 function showScreen(screen) {
   [ui.start, ui.story, ui.play, ui.finalChoice, ui.ending, ui.failure].forEach((item) => { item.hidden = item !== screen; });
@@ -362,7 +413,14 @@ function renderStage() {
   });
   ui.room.dataset.stage = String(state.stage);
   ui.room.dataset.phase = 'observe';
-  ui.room.classList.remove('mutated', 'is-shifting');
+  ui.room.classList.remove('mutated', 'is-shifting', 'is-inspecting', 'is-result');
+  ui.room.querySelectorAll('.room-object, .room__wall').forEach((object) => object.classList.remove('chosen-correct', 'chosen-wrong', 'actual-change'));
+  ui.roomStatus.textContent = `MEMORY FEED / ROOM 0${state.stage + 1}`;
+  ui.roomHotspots.replaceChildren();
+  ui.roomHotspots.hidden = true;
+  ui.roomInspection.hidden = true;
+  ui.roomConfirm.hidden = true;
+  ui.roomFeedback.hidden = true;
   ui.choicePanel.hidden = true;
   ui.fragmentPanel.hidden = true;
   ui.blindfold.hidden = true;
@@ -400,6 +458,7 @@ function lookAway() {
     ui.room.classList.add('mutated', 'is-shifting');
     window.setTimeout(() => ui.room.classList.remove('is-shifting'), 750);
     ui.room.dataset.phase = 'changed';
+    ui.roomStatus.textContent = 'EVIDENCE FEED / CONTRADICTION DETECTED';
     ui.lookButton.hidden = true;
     ui.stageInstruction.textContent = stage.returnText;
     ui.missionText.textContent = stage.correct.length > 1
@@ -417,9 +476,53 @@ function renderChoices(stage) {
   ui.choicePanel.classList.remove('action-choice');
   ui.choicePrompt.textContent = stage.prompt;
   ui.choiceButtons.replaceChildren();
+  ui.roomHotspots.replaceChildren();
+  ui.roomHotspots.hidden = false;
+  ui.roomInspection.hidden = false;
+  ui.roomConfirm.hidden = stage.correct.length === 1;
+  ui.roomConfirm.disabled = true;
+  ui.room.classList.add('is-inspecting');
   const selected = new Set();
   let confirmButton;
-  stage.choices.forEach((choice) => {
+
+  const syncSelection = () => {
+    document.querySelectorAll('#roomHotspots [data-choice], #choiceButtons [data-choice]').forEach((button) => {
+      const isSelected = selected.has(button.dataset.choice);
+      button.classList.toggle('selected', isSelected);
+      button.setAttribute('aria-pressed', String(isSelected));
+    });
+    const complete = selected.size === stage.correct.length;
+    if (confirmButton) confirmButton.disabled = !complete;
+    ui.roomConfirm.disabled = !complete;
+    ui.hotspotStatus.textContent = stage.correct.length > 1
+      ? `${selected.size} / ${stage.correct.length} CONTRADICTIONS MARKED`
+      : 'SELECT THE CHANGED DETAIL';
+    ui.roomConfirm.textContent = complete ? 'LOCK EVIDENCE →' : `MARK ${stage.correct.length - selected.size} MORE`;
+    announce(`${selected.size} of ${stage.correct.length} details selected.`);
+  };
+
+  const selectDetail = (id) => {
+    if (stage.correct.length === 1) {
+      selectChoice([id]);
+      return;
+    }
+    if (selected.has(id)) selected.delete(id);
+    else if (selected.size < stage.correct.length) selected.add(id);
+    syncSelection();
+  };
+
+  stage.choices.forEach((choice, index) => {
+    const hotspot = document.createElement('button');
+    hotspot.type = 'button';
+    hotspot.className = 'room-hotspot';
+    hotspot.dataset.choice = choice.id;
+    hotspot.dataset.object = choice.id;
+    hotspot.setAttribute('aria-pressed', 'false');
+    hotspot.setAttribute('aria-label', `Select ${choice.label.toLowerCase()} as changed evidence`);
+    hotspot.innerHTML = `<span>0${index + 1}</span><strong>${choice.label.replace('THE ', '')}</strong>`;
+    hotspot.addEventListener('click', () => selectDetail(choice.id));
+    ui.roomHotspots.append(hotspot);
+
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.choice = choice.id;
@@ -427,18 +530,7 @@ function renderChoices(stage) {
     const label = document.createElement('strong');
     label.textContent = choice.label;
     button.append(label);
-    button.addEventListener('click', () => {
-      if (stage.correct.length === 1) {
-        selectChoice([choice.id]);
-        return;
-      }
-      if (selected.has(choice.id)) selected.delete(choice.id);
-      else if (selected.size < stage.correct.length) selected.add(choice.id);
-      button.classList.toggle('selected', selected.has(choice.id));
-      button.setAttribute('aria-pressed', String(selected.has(choice.id)));
-      confirmButton.disabled = selected.size !== stage.correct.length;
-      announce(`${selected.size} of ${stage.correct.length} details selected.`);
-    });
+    button.addEventListener('click', () => selectDetail(choice.id));
     ui.choiceButtons.append(button);
   });
   if (stage.correct.length > 1) {
@@ -450,9 +542,31 @@ function renderChoices(stage) {
     confirmButton.addEventListener('click', () => selectChoice([...selected]));
     ui.choiceButtons.append(confirmButton);
   }
+  ui.roomConfirm.onclick = () => {
+    if (selected.size === stage.correct.length) selectChoice([...selected]);
+  };
   ui.choicePanel.hidden = false;
-  window.setTimeout(() => ui.choicePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 120);
-  ui.choiceButtons.querySelector('button')?.focus();
+  window.setTimeout(() => ui.room.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+  ui.roomHotspots.querySelector('button')?.focus();
+}
+
+function showRoomResult(choice, correct, stage) {
+  ui.room.classList.remove('is-inspecting');
+  ui.room.classList.add('is-result');
+  ui.roomHotspots.hidden = true;
+  ui.roomInspection.hidden = true;
+  ui.room.querySelectorAll('.room-object, .room__wall').forEach((object) => {
+    const id = object.dataset.object;
+    if (stage.correct.includes(id)) object.classList.add('actual-change');
+    if (choice.includes(id)) object.classList.add(correct ? 'chosen-correct' : 'chosen-wrong');
+  });
+  ui.roomFeedbackCode.textContent = correct ? 'MEMORY ALIGNED' : 'CONTRADICTION MISSED';
+  ui.roomFeedbackTitle.textContent = correct
+    ? 'You caught the room changing.'
+    : `The evidence points to ${stage.correct.map((id) => id.toUpperCase()).join(' + ')}.`;
+  ui.roomFeedback.classList.toggle('missed', !correct);
+  ui.roomFeedback.hidden = false;
+  ui.roomStatus.textContent = correct ? 'EVIDENCE VERIFIED / IDENTITY STABLE' : 'EVIDENCE LOST / IDENTITY AT RISK';
 }
 
 function selectChoice(choice) {
@@ -464,6 +578,7 @@ function selectChoice(choice) {
   stopTimer('CHOICE LOCKED');
   tone(correct ? 523.25 : 164.81, .42, .05, correct ? 'sine' : 'sawtooth');
   updateMemory();
+  showRoomResult(choice, correct, stage);
   ui.stageInstruction.textContent = correct
     ? 'Your memory and the room agree—for now.'
     : 'The room accepts your answer without confirming it.';
@@ -481,6 +596,7 @@ function timeoutChoice() {
   state.phase = 'respond';
   stopTimer('TIME EXPIRED');
   updateMemory();
+  showRoomResult([], false, stage);
   tone(82.41, .7, .05, 'sawtooth');
   ui.stageInstruction.textContent = 'The change settles before you can name it.';
   ui.missionText.textContent = 'You missed the evidence, but you still control the response.';
@@ -537,7 +653,15 @@ function advance() {
   if (state.phase !== 'answered') return;
   if (state.stage < stages.length - 1) {
     state.stage += 1;
-    renderStage();
+    const nextStage = stages[state.stage];
+    runSuspenseReveal(
+      [`ROOM 0${state.stage + 1} IS REWRITING ITSELF.`, state.stage === 1 ? 'THE EXIT HAS MOVED.' : 'YOUR VOICE IS ALREADY INSIDE.', 'MEMORY FEED RESTORED.'],
+      () => {
+        renderStage();
+        ui.lookButton.focus();
+        announce(`${nextStage.kicker}. ${nextStage.title}`);
+      }
+    );
   } else {
     stopTimer('COMPLETE');
     const score = state.answers.filter((answer) => answer.correct).length;
@@ -612,6 +736,10 @@ function chooseEnding(finalChoice) {
   ui.finalScore.textContent = `${score} / 3`;
   const playStyleLabel = { memory: 'CONTROL', evidence: 'DOCUMENT', instinct: 'CONFRONT' }[dominantTrait];
   ui.finalTrust.textContent = `${finalChoice.toUpperCase()} / ${playStyleLabel}`;
+  ui.endingRank.textContent = score === 3 ? 'EXACT WITNESS' : 'SURVIVOR';
+  saveEnding(finalChoice);
+  renderEndingCollection(finalChoice);
+  updateEndingProgress();
   ui.stageLabel.textContent = code.replace('ENDING ', 'END / ');
   runSuspenseReveal(
     ['THE ROOM GOES QUIET.', 'SOMETHING MOVES BEHIND THE DOOR.', 'YOUR CHOICE HAS BEEN RECORDED.'],
@@ -630,6 +758,7 @@ function resetGame() {
   stopTimer('READY');
   state = { storyBeat: 0, stage: 0, phase: 'observe', answers: [], responses: [], sound: state.sound, untimed: ui.untimedToggle.checked, final: null };
   ui.room.classList.remove('mutated', 'is-shifting');
+  updateEndingProgress();
   ui.stageLabel.textContent = 'PROLOGUE / 00';
   showScreen(ui.start);
   ui.startButton.focus();
@@ -684,3 +813,5 @@ document.addEventListener('keydown', (event) => {
     ui.lookButton.click();
   }
 });
+
+updateEndingProgress();
